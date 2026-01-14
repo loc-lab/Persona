@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+
+{% block title %}{{ persona.name }} - Persona Knowledge Base{% endblock %}
+
+{% block content %}
+<div x-data="personaDetail()" x-init="init()">
+    <!-- Header -->
+    <div class="bg-white rounded-lg shadow mb-6">
+        <div class="p-6">
+            <div class="flex items-start justify-between">
+                <div class="flex items-center">
+                    <div class="w-20 h-20 rounded-full flex items-center justify-center text-white text-3xl font-bold"
+                         style="background-color: {{ persona.avatar_color }}">
+                        {{ persona.name[0] }}
+                    </div>
+                    <div class="ml-6">
+                        <h1 class="text-2xl font-bold text-gray-900">{{ persona.name }}</h1>
+                        <p class="text-gray-500">{{ persona.specialty or 'Macro Economics' }}</p>
+                        {% if persona.source_url %}
+                        <a href="{{ persona.source_url }}" target="_blank" class="text-blue-600 hover:underline text-sm">
+                            {{ persona.source_url }}
+                        </a>
+                        {% endif %}
+                    </div>
+                </div>
+                <button @click="showEditModal = true" class="px-4 py-2 text-gray-600 border rounded-lg hover:bg-gray-50">
+                    Edit
+                </button>
+            </div>
+            <p class="mt-4 text-gray-700">{{ persona.description or 'No description provided.' }}</p>
+
+            <div class="mt-6 flex gap-8 text-sm">
+                <div>
+                    <span class="text-gray-500">Documents:</span>
+                    <span class="font-semibold">{{ persona.documents.count() }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-500">Knowledge Items:</span>
+                    <span class="font-semibold">{{ persona.knowledge_chunks.count() }}</span>
+                </div>
+                <div>
+                    <span class="text-gray-500">Last Updated:</span>
+                    <span class="font-semibold">{{ persona.updated_at.strftime('%Y-%m-%d') if persona.updated_at else 'N/A' }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="bg-white rounded-lg shadow">
+        <div class="border-b">
+            <nav class="flex -mb-px">
+                <button @click="activeTab = 'ask'"
+                        :class="activeTab === 'ask' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+                        class="px-6 py-4 border-b-2 font-medium text-sm">
+                    Ask {{ persona.name }}
+                </button>
+                <button @click="activeTab = 'documents'"
+                        :class="activeTab === 'documents' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+                        class="px-6 py-4 border-b-2 font-medium text-sm">
+                    Documents ({{ documents|length }})
+                </button>
+                <button @click="activeTab = 'knowledge'"
+                        :class="activeTab === 'knowledge' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'"
+                        class="px-6 py-4 border-b-2 font-medium text-sm">
+                    Knowledge Base
+                </button>
+            </nav>
+        </div>
+
+        <!-- Ask Tab -->
+        <div x-show="activeTab === 'ask'" class="p-6">
+            <div class="max-w-3xl">
+                <h3 class="text-lg font-semibold mb-4">Ask {{ persona.name }}</h3>
+                <p class="text-gray-600 text-sm mb-4">
+                    Ask questions and get responses based on {{ persona.name }}'s documented views and current market data.
+                </p>
+
+                <div class="space-y-4">
+                    <div>
+                        <textarea x-model="question" rows="3"
+                                  placeholder="e.g., What's your view on the current state of US inflation?"
+                                  class="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-blue-500"></textarea>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <label class="inline-flex items-center">
+                            <input type="checkbox" x-model="useSearch" checked
+                                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            <span class="ml-2 text-sm text-gray-600">Include current market data (Google Search)</span>
+                        </label>
+                    </div>
+                    <button @click="askQuestion()" :disabled="loading || !question.trim()"
+                            class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                        <span x-show="!loading">Ask Question</span>
+                        <span x-show="loading" class="flex items-center">
+                            <svg class="animate-spin -ml-1 mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                            </svg>
+                            Thinking...
+                        </span>
+                    </button>
+                </div>
+
+                <!-- Response -->
+                <div x-show="response" x-cloak class="mt-6 p-6 bg-gray-50 rounded-lg">
+                    <div class="flex items-center mb-3">
+                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
+                             style="background-color: {{ persona.avatar_color }}">
+                            {{ persona.name[0] }}
+                        </div>
+                        <span class="ml-2 font-medium">{{ persona.name }}</span>
+                        <span x-show="response?.grounded" class="ml-2 px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded">
+                            Live Data
+                        </span>
+                    </div>
+                    <div class="prose markdown-content text-gray-800" x-html="response?.answer"></div>
+
+                    <div x-show="response?.sources?.length > 0" class="mt-4 pt-4 border-t">
+                        <p class="text-sm font-medium text-gray-500 mb-2">Sources:</p>
+                        <div class="space-y-1">
+                            <template x-for="source in response?.sources || []">
+                                <a :href="source.uri" target="_blank" class="block text-sm text-blue-600 hover:underline" x-text="source.title || source.uri"></a>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Documents Tab -->
+        <div x-show="activeTab === 'documents'" class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-lg font-semibold">Documents</h3>
+                <label class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 cursor-pointer">
+                    <span x-show="!uploading">Upload PDF</span>
+                    <span x-show="uploading">Uploading...</span>
+                    <input type="file" accept=".pdf" @change="uploadDocument($event)" class="hidden" :disabled="uploading">
+                </label>
+            </div>
+
+            <div x-show="uploadProgress" class="mb-4 p-4 bg-blue-50 rounded-lg">
+                <p class="text-sm text-blue-700" x-text="uploadProgress"></p>
+            </div>
+
+            <div class="space-y-4">
+                {% for doc in documents %}
+                <div class="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                    <div class="flex items-center">
+                        <div class="w-10 h-10 bg-red-100 rounded flex items-center justify-center">
+                            <svg class="w-6 h-6 text-red-600" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clip-rule="evenodd"/>
+                            </svg>
+                        </div>
+                        <div class="ml-4">
+                            <p class="font-medium text-gray-900">{{ doc.title or doc.original_filename }}</p>
+                            <p class="text-sm text-gray-500">
+                                {{ doc.page_count or '?' }} pages |
+                                {{ (doc.file_size / 1024)|round|int if doc.file_size else '?' }} KB |
+                                Imported {{ doc.import_date.strftime('%Y-%m-%d') if doc.import_date else 'N/A' }}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="px-2 py-1 bg-green-100 text-green-700 text-xs rounded">
+                            {{ doc.chunks.count() }} chunks
+                        </span>
+                        <button @click="deleteDocument({{ doc.id }}, '{{ doc.original_filename }}')"
+                                class="p-2 text-red-600 hover:bg-red-50 rounded">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                {% else %}
+                <div class="text-center py-12 text-gray-500">
+                    <p>No documents uploaded yet.</p>
+                    <p class="text-sm mt-2">Upload PDFs from Substack or other sources to build the knowledge base.</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Knowledge Tab -->
+        <div x-show="activeTab === 'knowledge'" class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-lg font-semibold">Knowledge Base</h3>
+                <div class="flex gap-2">
+                    <input type="text" x-model="knowledgeFilter" @input.debounce.300ms="loadKnowledge()"
+                           placeholder="Filter by topic..."
+                           class="px-3 py-2 border rounded-lg text-sm">
+                </div>
+            </div>
+
+            <div class="space-y-4">
+                <template x-for="chunk in knowledgeChunks" :key="chunk.id">
+                    <div class="p-4 bg-gray-50 rounded-lg">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span x-show="chunk.topic" class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded" x-text="chunk.topic"></span>
+                            <span x-show="chunk.page_number" class="text-xs text-gray-500" x-text="'Page ' + chunk.page_number"></span>
+                        </div>
+                        <p class="text-gray-700 text-sm" x-text="chunk.content"></p>
+                    </div>
+                </template>
+                <div x-show="knowledgeChunks.length === 0" class="text-center py-8 text-gray-500">
+                    <p>No knowledge chunks found.</p>
+                    <p class="text-sm mt-2" x-show="!knowledgeFilter">Upload documents to populate the knowledge base.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function personaDetail() {
+    return {
+        activeTab: 'ask',
+        loading: false,
+        uploading: false,
+        uploadProgress: '',
+        question: '',
+        useSearch: true,
+        response: null,
+        knowledgeFilter: '',
+        knowledgeChunks: [],
+        showEditModal: false,
+
+        async init() {
+            await this.loadKnowledge();
+        },
+
+        async askQuestion() {
+            if (!this.question.trim()) return;
+
+            this.loading = true;
+            this.response = null;
+
+            try {
+                const response = await fetch('/api/personas/{{ persona.id }}/ask', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        question: this.question,
+                        use_search: this.useSearch
+                    })
+                });
+
+                if (response.ok) {
+                    this.response = await response.json();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error getting response');
+                }
+            } catch (error) {
+                alert('Error getting response');
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        async uploadDocument(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            this.uploading = true;
+            this.uploadProgress = 'Uploading and processing PDF...';
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const response = await fetch('/api/personas/{{ persona.id }}/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    this.uploadProgress = `Success! Created ${data.chunks_created} knowledge chunks.`;
+                    setTimeout(() => window.location.reload(), 1500);
+                } else {
+                    const data = await response.json();
+                    this.uploadProgress = 'Error: ' + (data.error || 'Upload failed');
+                }
+            } catch (error) {
+                this.uploadProgress = 'Error uploading file';
+            } finally {
+                this.uploading = false;
+            }
+        },
+
+        async deleteDocument(id, filename) {
+            if (!confirm(`Delete "${filename}"? This will also remove its knowledge chunks.`)) return;
+
+            try {
+                const response = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    alert('Error deleting document');
+                }
+            } catch (error) {
+                alert('Error deleting document');
+            }
+        },
+
+        async loadKnowledge() {
+            try {
+                let url = '/api/personas/{{ persona.id }}/knowledge?limit=50';
+                if (this.knowledgeFilter) {
+                    url += '&topic=' + encodeURIComponent(this.knowledgeFilter);
+                }
+
+                const response = await fetch(url);
+                if (response.ok) {
+                    this.knowledgeChunks = await response.json();
+                }
+            } catch (error) {
+                console.error('Error loading knowledge:', error);
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

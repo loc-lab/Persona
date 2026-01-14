@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+
+{% block title %}Debates - Persona Knowledge Base{% endblock %}
+
+{% block content %}
+<div x-data="debatesPage()">
+    <!-- Header -->
+    <div class="flex justify-between items-center mb-8">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">Debates</h1>
+            <p class="mt-2 text-gray-600">Create debates between personas to cross-check views on macro topics</p>
+        </div>
+        <button @click="showNewDebate = true" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+            + New Debate
+        </button>
+    </div>
+
+    <!-- Debates List -->
+    <div class="space-y-4">
+        {% for debate in debates %}
+        <div class="bg-white rounded-lg shadow hover:shadow-md transition-shadow">
+            <div class="p-6">
+                <div class="flex items-start justify-between">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="px-2 py-1 text-xs rounded
+                                {% if debate.status == 'completed' %}bg-green-100 text-green-700
+                                {% elif debate.status == 'in_progress' %}bg-yellow-100 text-yellow-700
+                                {% else %}bg-gray-100 text-gray-700{% endif %}">
+                                {{ debate.status }}
+                            </span>
+                            <span class="text-sm text-gray-500">
+                                {{ debate.created_at.strftime('%Y-%m-%d %H:%M') if debate.created_at else '' }}
+                            </span>
+                        </div>
+                        <h3 class="text-lg font-semibold text-gray-900">{{ debate.topic }}</h3>
+                        {% if debate.context %}
+                        <p class="text-gray-600 text-sm mt-1">{{ debate.context }}</p>
+                        {% endif %}
+                        <div class="mt-3 flex flex-wrap gap-2">
+                            {% for participant in debate.participants %}
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-sm"
+                                  style="background-color: {{ participant.persona.avatar_color }}20; color: {{ participant.persona.avatar_color }}">
+                                {{ participant.persona.name }}
+                            </span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="flex gap-2 ml-4">
+                        <a href="/debate/{{ debate.id }}"
+                           class="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">
+                            View
+                        </a>
+                        <button @click="deleteDebate({{ debate.id }})"
+                                class="px-3 py-2 text-red-600 border border-red-300 text-sm rounded hover:bg-red-50">
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="text-center py-16 bg-white rounded-lg shadow">
+            <div class="text-gray-400 text-6xl mb-4">???</div>
+            <p class="text-gray-500 mb-4">No debates yet</p>
+            <p class="text-gray-400 text-sm mb-6">Create a debate to cross-check views between personas</p>
+            <button @click="showNewDebate = true" class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                + Create Your First Debate
+            </button>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- New Debate Modal -->
+    <div x-show="showNewDebate" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-black opacity-50" @click="showNewDebate = false"></div>
+            <div class="relative bg-white rounded-lg shadow-xl max-w-lg w-full p-6">
+                <h3 class="text-lg font-semibold mb-4">Create New Debate</h3>
+                <form @submit.prevent="createDebate()">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Topic *</label>
+                            <textarea x-model="newDebate.topic" rows="2" required
+                                      placeholder="e.g., Will the Fed cut rates in 2025?"
+                                      class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-green-500"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Additional Context</label>
+                            <textarea x-model="newDebate.context" rows="2"
+                                      placeholder="Any specific angle or data to consider..."
+                                      class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-green-500"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Select Participants (2-4) *</label>
+                            <div class="space-y-2 max-h-48 overflow-y-auto">
+                                {% for persona in personas %}
+                                <label class="flex items-center p-3 border rounded-lg hover:bg-gray-50 cursor-pointer"
+                                       :class="{ 'border-green-500 bg-green-50': selectedPersonas.includes({{ persona.id }}) }">
+                                    <input type="checkbox" :value="{{ persona.id }}" x-model="selectedPersonas"
+                                           class="rounded border-gray-300 text-green-600 focus:ring-green-500">
+                                    <div class="ml-3 flex items-center">
+                                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
+                                             style="background-color: {{ persona.avatar_color }}">
+                                            {{ persona.name[0] }}
+                                        </div>
+                                        <div class="ml-2">
+                                            <span class="font-medium text-gray-900">{{ persona.name }}</span>
+                                            <span class="text-gray-500 text-sm ml-2">{{ persona.specialty or '' }}</span>
+                                        </div>
+                                    </div>
+                                </label>
+                                {% else %}
+                                <p class="text-gray-500 text-center py-4">No personas available. Create some first!</p>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Number of Rounds</label>
+                            <select x-model="newDebate.num_rounds"
+                                    class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-green-500">
+                                <option value="1">1 round</option>
+                                <option value="2" selected>2 rounds</option>
+                                <option value="3">3 rounds</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="inline-flex items-center">
+                                <input type="checkbox" x-model="newDebate.run_immediately"
+                                       class="rounded border-gray-300 text-green-600 focus:ring-green-500">
+                                <span class="ml-2 text-sm text-gray-600">Run debate immediately</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="mt-6 flex justify-end gap-3">
+                        <button type="button" @click="showNewDebate = false"
+                                class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="loading || selectedPersonas.length < 2"
+                                class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                            <span x-show="!loading">Create Debate</span>
+                            <span x-show="loading">Creating...</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function debatesPage() {
+    return {
+        showNewDebate: false,
+        loading: false,
+        selectedPersonas: [],
+        newDebate: {
+            topic: '',
+            context: '',
+            num_rounds: 2,
+            run_immediately: true
+        },
+
+        async createDebate() {
+            if (this.selectedPersonas.length < 2) {
+                alert('Please select at least 2 personas');
+                return;
+            }
+
+            this.loading = true;
+
+            try {
+                const response = await fetch('/api/debates', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        topic: this.newDebate.topic,
+                        context: this.newDebate.context,
+                        persona_ids: this.selectedPersonas.map(id => parseInt(id)),
+                        num_rounds: parseInt(this.newDebate.num_rounds),
+                        run_immediately: this.newDebate.run_immediately
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    window.location.href = '/debate/' + data.id;
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error creating debate');
+                }
+            } catch (error) {
+                alert('Error creating debate');
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        async deleteDebate(id) {
+            if (!confirm('Delete this debate?')) return;
+
+            try {
+                const response = await fetch(`/api/debates/${id}`, { method: 'DELETE' });
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    alert('Error deleting debate');
+                }
+            } catch (error) {
+                alert('Error deleting debate');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

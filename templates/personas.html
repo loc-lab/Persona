@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block title %}Personas - Persona Knowledge Base{% endblock %}
+
+{% block content %}
+<div x-data="personasPage()">
+    <!-- Header -->
+    <div class="flex justify-between items-center mb-8">
+        <div>
+            <h1 class="text-3xl font-bold text-gray-900">Personas</h1>
+            <p class="mt-2 text-gray-600">Manage your macro economic researcher personas</p>
+        </div>
+        <button @click="showAddPersona = true" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+            + Add Persona
+        </button>
+    </div>
+
+    <!-- Personas Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for persona in personas %}
+        <div class="bg-white rounded-lg shadow hover:shadow-md transition-shadow">
+            <div class="p-6">
+                <div class="flex items-center mb-4">
+                    <div class="w-14 h-14 rounded-full flex items-center justify-center text-white text-2xl font-bold"
+                         style="background-color: {{ persona.avatar_color }}">
+                        {{ persona.name[0] }}
+                    </div>
+                    <div class="ml-4 flex-1">
+                        <h3 class="text-lg font-semibold text-gray-900">{{ persona.name }}</h3>
+                        <p class="text-sm text-gray-500">{{ persona.specialty or 'Macro Economics' }}</p>
+                    </div>
+                </div>
+                <p class="text-gray-600 text-sm mb-4 line-clamp-3">{{ persona.description or 'No description yet. Add one to help the AI understand this persona better.' }}</p>
+
+                {% if persona.source_url %}
+                <a href="{{ persona.source_url }}" target="_blank" class="text-sm text-blue-600 hover:underline block mb-4">
+                    View Source (Substack)
+                </a>
+                {% endif %}
+
+                <div class="flex justify-between text-sm text-gray-500 mb-4 py-3 border-t border-b">
+                    <span>{{ persona.documents.count() }} documents</span>
+                    <span>{{ persona.knowledge_chunks.count() }} knowledge items</span>
+                </div>
+
+                <div class="flex gap-2">
+                    <a href="/persona/{{ persona.id }}" class="flex-1 px-3 py-2 bg-blue-600 text-white text-center text-sm rounded hover:bg-blue-700">
+                        View Details
+                    </a>
+                    <button @click="deletePersona({{ persona.id }}, '{{ persona.name }}')"
+                            class="px-3 py-2 text-red-600 border border-red-600 text-sm rounded hover:bg-red-50">
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="col-span-full text-center py-16 bg-white rounded-lg shadow">
+            <div class="text-gray-400 text-6xl mb-4">+</div>
+            <p class="text-gray-500 mb-4">No personas yet</p>
+            <p class="text-gray-400 text-sm mb-6">Add macro economic researchers to build their knowledge bases</p>
+            <button @click="showAddPersona = true" class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                + Add Your First Persona
+            </button>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Add Persona Modal -->
+    <div x-show="showAddPersona" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-black opacity-50" @click="showAddPersona = false"></div>
+            <div class="relative bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+                <h3 class="text-lg font-semibold mb-4">Add New Persona</h3>
+                <form @submit.prevent="createPersona()">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Name *</label>
+                            <input type="text" x-model="newPersona.name" required
+                                   placeholder="e.g., Luke Gromen"
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Specialty</label>
+                            <input type="text" x-model="newPersona.specialty"
+                                   placeholder="e.g., Fixed Income, Commodities, FX"
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Description</label>
+                            <textarea x-model="newPersona.description" rows="4"
+                                      placeholder="Background, investment philosophy, key themes they focus on..."
+                                      class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Source URL (Substack, etc.)</label>
+                            <input type="url" x-model="newPersona.source_url"
+                                   placeholder="https://researcher.substack.com"
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Avatar Color</label>
+                            <input type="color" x-model="newPersona.avatar_color"
+                                   class="mt-1 h-10 w-20 border rounded cursor-pointer">
+                        </div>
+                    </div>
+                    <div class="mt-6 flex justify-end gap-3">
+                        <button type="button" @click="showAddPersona = false"
+                                class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                            Create Persona
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function personasPage() {
+    return {
+        showAddPersona: false,
+        newPersona: {
+            name: '',
+            specialty: '',
+            description: '',
+            source_url: '',
+            avatar_color: '#3B82F6'
+        },
+
+        async createPersona() {
+            try {
+                const response = await fetch('/api/personas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(this.newPersona)
+                });
+
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error creating persona');
+                }
+            } catch (error) {
+                alert('Error creating persona');
+            }
+        },
+
+        async deletePersona(id, name) {
+            if (!confirm(`Are you sure you want to delete "${name}"? This will also delete all their documents and knowledge.`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/personas/${id}`, {
+                    method: 'DELETE'
+                });
+
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error deleting persona');
+                }
+            } catch (error) {
+                alert('Error deleting persona');
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

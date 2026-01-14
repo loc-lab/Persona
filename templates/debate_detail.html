@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+
+{% block title %}Debate: {{ debate.topic[:50] }} - Persona Knowledge Base{% endblock %}
+
+{% block content %}
+<div x-data="debateDetail()" x-init="init()">
+    <!-- Header -->
+    <div class="bg-white rounded-lg shadow mb-6">
+        <div class="p-6">
+            <div class="flex items-start justify-between">
+                <div>
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="px-2 py-1 text-xs rounded
+                            {% if debate.status == 'completed' %}bg-green-100 text-green-700
+                            {% elif debate.status == 'in_progress' %}bg-yellow-100 text-yellow-700
+                            {% else %}bg-gray-100 text-gray-700{% endif %}">
+                            {{ debate.status }}
+                        </span>
+                        <span class="text-sm text-gray-500">
+                            {{ debate.created_at.strftime('%Y-%m-%d %H:%M') if debate.created_at else '' }}
+                        </span>
+                    </div>
+                    <h1 class="text-2xl font-bold text-gray-900">{{ debate.topic }}</h1>
+                    {% if debate.context %}
+                    <p class="text-gray-600 mt-2">{{ debate.context }}</p>
+                    {% endif %}
+                </div>
+                <div class="flex gap-2">
+                    {% if debate.status != 'completed' %}
+                    <button @click="runNextRound()" :disabled="loading"
+                            class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                        <span x-show="!loading">Run Next Round</span>
+                        <span x-show="loading">Running...</span>
+                    </button>
+                    {% endif %}
+                    {% if debate.status == 'completed' %}
+                    <button @click="getSummary()" :disabled="loadingSummary"
+                            class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50">
+                        <span x-show="!loadingSummary">Get Summary</span>
+                        <span x-show="loadingSummary">Generating...</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Participants -->
+            <div class="mt-4 flex flex-wrap gap-3">
+                {% for participant in debate.participants %}
+                <div class="flex items-center px-3 py-2 rounded-lg"
+                     style="background-color: {{ participant.persona.avatar_color }}15">
+                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-sm font-bold"
+                         style="background-color: {{ participant.persona.avatar_color }}">
+                        {{ participant.persona.name[0] }}
+                    </div>
+                    <span class="ml-2 font-medium" style="color: {{ participant.persona.avatar_color }}">
+                        {{ participant.persona.name }}
+                    </span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary (if available) -->
+    <div x-show="summary" x-cloak class="bg-purple-50 rounded-lg shadow mb-6 p-6">
+        <h3 class="text-lg font-semibold text-purple-900 mb-3">Debate Summary</h3>
+        <div class="prose markdown-content text-purple-800" x-html="summary"></div>
+    </div>
+
+    <!-- Messages -->
+    <div class="space-y-6">
+        {% set current_round = namespace(value=0) %}
+        {% for message in debate.messages %}
+
+        {% if message.round_number != current_round.value %}
+        {% set current_round.value = message.round_number %}
+        <div class="flex items-center gap-4 my-8">
+            <div class="flex-1 h-px bg-gray-300"></div>
+            <span class="text-sm font-medium text-gray-500">Round {{ message.round_number }}</span>
+            <div class="flex-1 h-px bg-gray-300"></div>
+        </div>
+        {% endif %}
+
+        <div class="bg-white rounded-lg shadow">
+            <div class="p-6">
+                <div class="flex items-start">
+                    <div class="w-12 h-12 rounded-full flex items-center justify-center text-white text-lg font-bold flex-shrink-0"
+                         style="background-color: {{ message.persona.avatar_color }}">
+                        {{ message.persona.name[0] }}
+                    </div>
+                    <div class="ml-4 flex-1">
+                        <div class="flex items-center justify-between">
+                            <span class="font-semibold text-gray-900">{{ message.persona.name }}</span>
+                            <span class="text-sm text-gray-500">
+                                {{ message.created_at.strftime('%H:%M') if message.created_at else '' }}
+                            </span>
+                        </div>
+                        <div class="mt-3 prose markdown-content text-gray-700">
+                            {{ message.content | safe }}
+                        </div>
+
+                        {% if message.sources %}
+                        {% set sources = message.sources | tojson | safe %}
+                        {% if sources != '[]' and sources != 'null' %}
+                        <div class="mt-4 pt-4 border-t">
+                            <p class="text-sm font-medium text-gray-500 mb-2">Sources:</p>
+                            <div class="flex flex-wrap gap-2">
+                                {% for source in message.sources %}
+                                {% if source.uri %}
+                                <a href="{{ source.uri }}" target="_blank"
+                                   class="text-xs px-2 py-1 bg-gray-100 text-blue-600 rounded hover:bg-gray-200">
+                                    {{ source.title or source.uri[:30] }}
+                                </a>
+                                {% endif %}
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% else %}
+        <div class="text-center py-16 bg-white rounded-lg shadow">
+            <p class="text-gray-500 mb-4">No messages yet</p>
+            <button @click="runNextRound()" :disabled="loading"
+                    class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                <span x-show="!loading">Start Debate</span>
+                <span x-show="loading">Starting...</span>
+            </button>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Add More Rounds -->
+    {% if debate.status != 'completed' and debate.messages.count() > 0 %}
+    <div class="mt-8 text-center">
+        <button @click="runNextRound()" :disabled="loading"
+                class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+            <span x-show="!loading">Run Another Round</span>
+            <span x-show="loading" class="flex items-center justify-center">
+                <svg class="animate-spin -ml-1 mr-2 h-5 w-5" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                </svg>
+                Running...
+            </span>
+        </button>
+        <button @click="completeDebate()" class="ml-4 px-6 py-3 text-gray-600 border rounded-lg hover:bg-gray-50">
+            Mark as Completed
+        </button>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function debateDetail() {
+    return {
+        loading: false,
+        loadingSummary: false,
+        summary: null,
+
+        init() {
+            // Nothing to init
+        },
+
+        async runNextRound() {
+            this.loading = true;
+
+            try {
+                const response = await fetch('/api/debates/{{ debate.id }}/round', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error running round');
+                }
+            } catch (error) {
+                alert('Error running round');
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        async completeDebate() {
+            try {
+                const response = await fetch('/api/debates/{{ debate.id }}', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: 'completed' })
+                });
+
+                window.location.reload();
+            } catch (error) {
+                alert('Error completing debate');
+            }
+        },
+
+        async getSummary() {
+            this.loadingSummary = true;
+
+            try {
+                const response = await fetch('/api/debates/{{ debate.id }}/summary');
+
+                if (response.ok) {
+                    const data = await response.json();
+                    this.summary = data.summary;
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error getting summary');
+                }
+            } catch (error) {
+                alert('Error getting summary');
+            } finally {
+                this.loadingSummary = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

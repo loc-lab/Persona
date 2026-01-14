@@ -1,36 +1,148 @@
-# Persona Application
+# Persona Knowledge Base
 
-## Security Fix Applied
+A platform for managing macro economic researcher personas, building their knowledge bases from PDFs (Substack exports, research papers), and facilitating cross-checking and debates between multiple analysts.
 
-### Fixed: Hardcoded Credentials Vulnerability (Critical)
+## Features
 
-**Issue**: Sensitive credentials (API keys, passwords, secret keys) were hardcoded directly in the source code, which poses a critical security risk as they could be:
-- Exposed in version control
-- Leaked through public repositories
-- Accessed by unauthorized developers
-- Difficult to rotate without code changes
+- **Persona Management**: Create and manage profiles for macro economic researchers
+- **PDF Import**: Upload PDFs to build each persona's knowledge base (weekly updates supported)
+- **Ask Persona**: Query individual personas and get responses based on their documented views
+- **Cross-Check**: Compare views from 2-3 personas on any topic
+- **Debates**: Run multi-round debates between personas with real-time market data
+- **Google Search Grounding**: All AI responses can include current market data via Gemini's Google Search integration
 
-**Solution**:
-- Moved all sensitive credentials to environment variables
-- Created `.env.example` template for configuration
-- Added `.gitignore` to prevent `.env` from being committed
-- Implemented validation to ensure required variables are set
-- Added `python-dotenv` for secure environment variable management
+## Tech Stack
 
-**Setup Instructions**:
-1. Copy `.env.example` to `.env`: `cp .env.example .env`
-2. Fill in the actual values in `.env`
-3. Install dependencies: `pip install -r requirements.txt`
-4. Run the application: `python app.py`
+- **Backend**: Flask (Python)
+- **Database**: SQLite (default) / PostgreSQL
+- **AI**: Google Gemini API with Google Search grounding
+- **PDF Processing**: PyMuPDF
+- **Frontend**: TailwindCSS + Alpine.js
 
-## Remaining Security Vulnerabilities
+## Setup
 
-The following vulnerabilities still exist for demonstration purposes:
+### 1. Clone and Install
 
-1. **SQL Injection** (app.py:24-35) - User input concatenated directly into SQL queries
-2. **XSS Vulnerability** (app.py:37-43) - Unescaped user input rendered in HTML
-3. **Insecure Configuration** (app.py:45-46) - Debug mode enabled
-4. **Command Injection** (app.py:48-55) - User input in system commands
-5. **Exposed Debug Server** (app.py:58-60) - Server running on all interfaces in debug mode
+```bash
+git clone <repo-url>
+cd Persona
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-These should be fixed in production environments.
+### 2. Configure Environment
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and add your Google API key:
+- Get your API key at: https://aistudio.google.com/app/apikey
+
+```env
+GOOGLE_API_KEY=your-api-key-here
+```
+
+### 3. Run the Application
+
+```bash
+python app.py
+```
+
+Visit http://localhost:5000
+
+## Usage
+
+### Adding a Persona
+
+1. Go to **Personas** → **Add Persona**
+2. Enter the researcher's name, specialty, and background
+3. Optionally add their Substack URL
+
+### Building Knowledge Base
+
+1. Go to a persona's detail page
+2. Click **Upload PDF** in the Documents tab
+3. Upload PDFs from their Substack or research papers
+4. The system extracts and chunks the content automatically
+
+### Asking Questions
+
+1. Go to a persona's detail page
+2. Use the **Ask** tab to ask questions
+3. Enable "Include current market data" for real-time information
+4. The persona responds based on their documented views + current data
+
+### Running a Debate
+
+1. Go to **Debates** → **New Debate**
+2. Enter a topic (e.g., "Will the Fed cut rates in 2025?")
+3. Select 2-4 personas to participate
+4. Choose number of rounds and run the debate
+5. View each persona's arguments and sources
+
+### Quick Cross-Check
+
+1. From the Dashboard, use the **Quick Cross-Check** section
+2. Enter a topic and select personas
+3. Get a side-by-side comparison of views
+
+## API Endpoints
+
+### Personas
+- `GET /api/personas` - List all personas
+- `POST /api/personas` - Create persona
+- `GET /api/personas/:id` - Get persona details
+- `PUT /api/personas/:id` - Update persona
+- `DELETE /api/personas/:id` - Delete persona
+
+### Documents & Knowledge
+- `POST /api/personas/:id/upload` - Upload PDF
+- `GET /api/personas/:id/documents` - List documents
+- `GET /api/personas/:id/knowledge` - Get knowledge chunks
+- `DELETE /api/documents/:id` - Delete document
+
+### Ask & Chat
+- `POST /api/personas/:id/ask` - Ask a question to persona
+
+### Debates
+- `GET /api/debates` - List debates
+- `POST /api/debates` - Create debate
+- `GET /api/debates/:id` - Get debate details
+- `POST /api/debates/:id/run` - Run full debate
+- `POST /api/debates/:id/round` - Run single round
+- `GET /api/debates/:id/summary` - Get AI summary
+
+### Cross-Check
+- `POST /api/cross-check` - Compare persona views on topic
+
+## Project Structure
+
+```
+Persona/
+├── app.py              # Main Flask application
+├── config.py           # Configuration
+├── models.py           # Database models
+├── services/
+│   ├── pdf_processor.py    # PDF extraction & chunking
+│   ├── gemini_service.py   # Gemini API integration
+│   └── debate_service.py   # Debate orchestration
+├── templates/          # HTML templates
+├── uploads/            # PDF storage (gitignored)
+└── requirements.txt
+```
+
+## Example Personas
+
+Here are some macro researchers you might add:
+
+- **Luke Gromen** - FFTT, fiscal dominance, gold, energy
+- **Lyn Alden** - Macro strategy, Bitcoin, fiscal policy
+- **Russell Napier** - Financial history, inflation regimes
+- **Jeff Snider** - Eurodollar system, monetary plumbing
+- **Michael Howell** - Global liquidity, capital flows
+
+## License
+
+MIT

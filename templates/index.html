@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Persona Knowledge Base{% endblock %}
+
+{% block content %}
+<div x-data="dashboard()" x-init="init()">
+    <!-- Header -->
+    <div class="mb-8">
+        <h1 class="text-3xl font-bold text-gray-900">Knowledge Base Dashboard</h1>
+        <p class="mt-2 text-gray-600">Manage macro economic researcher personas and their knowledge bases</p>
+    </div>
+
+    <!-- Stats -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div class="bg-white rounded-lg shadow p-6">
+            <div class="text-sm font-medium text-gray-500">Total Personas</div>
+            <div class="mt-2 text-3xl font-bold text-gray-900">{{ personas|length }}</div>
+        </div>
+        <div class="bg-white rounded-lg shadow p-6">
+            <div class="text-sm font-medium text-gray-500">Total Debates</div>
+            <div class="mt-2 text-3xl font-bold text-gray-900">{{ recent_debates|length }}</div>
+        </div>
+        <div class="bg-white rounded-lg shadow p-6">
+            <div class="text-sm font-medium text-gray-500">Quick Actions</div>
+            <div class="mt-2 flex gap-2">
+                <button @click="showAddPersona = true" class="px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700">
+                    + Add Persona
+                </button>
+                <a href="/debates" class="px-3 py-1 bg-green-600 text-white text-sm rounded hover:bg-green-700">
+                    New Debate
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Cross-Check -->
+    <div class="bg-white rounded-lg shadow mb-8">
+        <div class="p-6 border-b">
+            <h2 class="text-xl font-semibold text-gray-900">Quick Cross-Check</h2>
+            <p class="text-gray-600 text-sm">Compare views from multiple personas on any topic</p>
+        </div>
+        <div class="p-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Topic</label>
+                    <input type="text" x-model="crossCheckTopic"
+                           placeholder="e.g., What's your outlook on US Treasury yields in 2025?"
+                           class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Select Personas (2-3)</label>
+                    <div class="flex flex-wrap gap-2">
+                        {% for persona in personas %}
+                        <label class="inline-flex items-center">
+                            <input type="checkbox" :value="{{ persona.id }}" x-model="selectedPersonas"
+                                   class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            <span class="ml-1 text-sm">{{ persona.name }}</span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+            <div class="mt-4">
+                <button @click="runCrossCheck()" :disabled="loading || selectedPersonas.length < 2"
+                        class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <span x-show="!loading">Run Cross-Check</span>
+                    <span x-show="loading" class="flex items-center">
+                        <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                        Analyzing...
+                    </span>
+                </button>
+            </div>
+
+            <!-- Cross-Check Results -->
+            <div x-show="crossCheckResult" x-cloak class="mt-6 border-t pt-6">
+                <h3 class="text-lg font-semibold mb-4">Results</h3>
+                <template x-for="view in crossCheckResult?.views || []" :key="view.persona_id">
+                    <div class="mb-4 p-4 bg-gray-50 rounded-lg">
+                        <div class="font-medium text-gray-900" x-text="view.persona_name + ' (' + view.specialty + ')'"></div>
+                        <div class="mt-2 text-gray-700 markdown-content" x-html="view.view"></div>
+                    </div>
+                </template>
+                <div x-show="crossCheckResult?.comparison" class="mt-4 p-4 bg-blue-50 rounded-lg">
+                    <div class="font-medium text-blue-900">Comparison Analysis</div>
+                    <div class="mt-2 text-blue-800 markdown-content" x-html="crossCheckResult?.comparison"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Personas Grid -->
+    <div class="mb-8">
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-semibold text-gray-900">Your Personas</h2>
+            <button @click="showAddPersona = true" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                + Add Persona
+            </button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {% for persona in personas %}
+            <a href="/persona/{{ persona.id }}" class="bg-white rounded-lg shadow hover:shadow-md transition-shadow">
+                <div class="p-6">
+                    <div class="flex items-center mb-4">
+                        <div class="w-12 h-12 rounded-full flex items-center justify-center text-white text-xl font-bold"
+                             style="background-color: {{ persona.avatar_color }}">
+                            {{ persona.name[0] }}
+                        </div>
+                        <div class="ml-4">
+                            <h3 class="text-lg font-semibold text-gray-900">{{ persona.name }}</h3>
+                            <p class="text-sm text-gray-500">{{ persona.specialty or 'Macro Economics' }}</p>
+                        </div>
+                    </div>
+                    <p class="text-gray-600 text-sm line-clamp-2">{{ persona.description or 'No description yet' }}</p>
+                    <div class="mt-4 flex justify-between text-sm text-gray-500">
+                        <span>{{ persona.documents.count() }} documents</span>
+                        <span>{{ persona.knowledge_chunks.count() }} knowledge items</span>
+                    </div>
+                </div>
+            </a>
+            {% else %}
+            <div class="col-span-full text-center py-12 bg-white rounded-lg shadow">
+                <p class="text-gray-500">No personas yet. Add your first macro economist!</p>
+                <button @click="showAddPersona = true" class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    + Add Persona
+                </button>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Add Persona Modal -->
+    <div x-show="showAddPersona" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+        <div class="flex items-center justify-center min-h-screen px-4">
+            <div class="fixed inset-0 bg-black opacity-50" @click="showAddPersona = false"></div>
+            <div class="relative bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+                <h3 class="text-lg font-semibold mb-4">Add New Persona</h3>
+                <form @submit.prevent="createPersona()">
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Name *</label>
+                            <input type="text" x-model="newPersona.name" required
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Specialty</label>
+                            <input type="text" x-model="newPersona.specialty" placeholder="e.g., Fixed Income, Commodities"
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Description</label>
+                            <textarea x-model="newPersona.description" rows="3"
+                                      placeholder="Background and expertise..."
+                                      class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Source URL (Substack, etc.)</label>
+                            <input type="url" x-model="newPersona.source_url" placeholder="https://..."
+                                   class="mt-1 w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Avatar Color</label>
+                            <input type="color" x-model="newPersona.avatar_color"
+                                   class="mt-1 h-10 w-20 border rounded cursor-pointer">
+                        </div>
+                    </div>
+                    <div class="mt-6 flex justify-end gap-3">
+                        <button type="button" @click="showAddPersona = false"
+                                class="px-4 py-2 text-gray-700 border rounded-lg hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button type="submit" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                            Create Persona
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function dashboard() {
+    return {
+        showAddPersona: false,
+        loading: false,
+        crossCheckTopic: '',
+        selectedPersonas: [],
+        crossCheckResult: null,
+        newPersona: {
+            name: '',
+            specialty: '',
+            description: '',
+            source_url: '',
+            avatar_color: '#3B82F6'
+        },
+
+        init() {
+            // Initialize
+        },
+
+        async createPersona() {
+            try {
+                const response = await fetch('/api/personas', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(this.newPersona)
+                });
+
+                if (response.ok) {
+                    window.location.reload();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error creating persona');
+                }
+            } catch (error) {
+                alert('Error creating persona');
+            }
+        },
+
+        async runCrossCheck() {
+            if (this.selectedPersonas.length < 2) {
+                alert('Please select at least 2 personas');
+                return;
+            }
+
+            this.loading = true;
+            this.crossCheckResult = null;
+
+            try {
+                const response = await fetch('/api/cross-check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        topic: this.crossCheckTopic,
+                        persona_ids: this.selectedPersonas.map(id => parseInt(id))
+                    })
+                });
+
+                if (response.ok) {
+                    this.crossCheckResult = await response.json();
+                } else {
+                    const data = await response.json();
+                    alert(data.error || 'Error running cross-check');
+                }
+            } catch (error) {
+                alert('Error running cross-check');
+            } finally {
+                this.loading = false;
+            }
+        }
+    };
+}
+</script>
+{% endblock %}

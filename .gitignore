@@ -9,6 +9,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 
 # IDE
@@ -16,11 +17,24 @@ ENV/
 .idea/
 *.swp
 *.swo
+*~
 
 # Database
 *.db
 *.sqlite
 *.sqlite3
 
+# Uploads (PDFs stored here)
+uploads/
+
 # Logs
 *.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+.coverage
+htmlcov/
+.pytest_cache/
