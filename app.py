@@ -2,6 +2,8 @@
 Persona Knowledge Base Application
 A platform for managing macro economic researcher personas, their knowledge bases,
 and facilitating cross-checking and debates between multiple analysts.
+
+Supports both Gemini (primary, with Google Search) and Claude (secondary) AI models.
 """
 import os
 import json
@@ -34,6 +36,22 @@ def create_app(config_name='default'):
 
 app = create_app(os.getenv('FLASK_ENV', 'development'))
 
+# Cache for AI service (singleton)
+_ai_service = None
+
+
+def get_ai_service():
+    """Get or create the unified AI service (Gemini + Claude)"""
+    global _ai_service
+    if _ai_service is None:
+        try:
+            from services.ai_service import AIService
+            _ai_service = AIService()
+        except ValueError as e:
+            print(f"Warning: AI service initialization failed: {e}")
+            return None
+    return _ai_service
+
 
 def allowed_file(filename):
     """Check if file extension is allowed"""
@@ -41,20 +59,35 @@ def allowed_file(filename):
            filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
 
 
-def get_services():
-    """Lazy load services to avoid import issues"""
+def get_services(use_ai: bool = False):
+    """
+    Lazy load services.
+
+    Args:
+        use_ai: Whether to initialize PDF processor with AI support
+
+    Returns:
+        Tuple of (pdf_processor, ai_service, debate_service)
+    """
     from services.pdf_processor import PDFProcessor
-    from services.gemini_service import GeminiService
     from services.debate_service import DebateService
+
+    ai_service = get_ai_service()
 
     pdf_processor = PDFProcessor(
         chunk_size=app.config['CHUNK_SIZE'],
-        chunk_overlap=app.config['CHUNK_OVERLAP']
+        chunk_overlap=app.config['CHUNK_OVERLAP'],
+        ai_service=ai_service if use_ai else None
     )
-    gemini_service = GeminiService()
-    debate_service = DebateService(gemini_service)
 
-    return pdf_processor, gemini_service, debate_service
+    # Create a simple wrapper for debate service that uses the unified AI service
+    class UnifiedDebateService(DebateService):
+        def __init__(self, ai_svc):
+            self.gemini = ai_svc  # Use unified AI service
+
+    debate_service = UnifiedDebateService(ai_service) if ai_service else None
+
+    return pdf_processor, ai_service, debate_service
 
 
 # =============================================================================
@@ -67,9 +100,14 @@ def index():
     personas = Persona.query.order_by(Persona.name).all()
     recent_debates = Debate.query.order_by(Debate.created_at.desc()).limit(5).all()
 
+    # Get AI provider info
+    ai_service = get_ai_service()
+    providers = ai_service.available_providers if ai_service else []
+
     return render_template('index.html',
                            personas=personas,
-                           recent_debates=recent_debates)
+                           recent_debates=recent_debates,
+                           ai_providers=providers)
 
 
 @app.route('/personas')
@@ -84,7 +122,11 @@ def persona_detail(persona_id):
     """View persona details"""
     persona = Persona.query.get_or_404(persona_id)
     documents = Document.query.filter_by(persona_id=persona_id).order_by(Document.import_date.desc()).all()
-    return render_template('persona_detail.html', persona=persona, documents=documents)
+
+    ai_service = get_ai_service()
+    providers = ai_service.available_providers if ai_service else []
+
+    return render_template('persona_detail.html', persona=persona, documents=documents, ai_providers=providers)
 
 
 @app.route('/debates')
@@ -100,6 +142,28 @@ def debate_detail(debate_id):
     """View debate details"""
     debate = Debate.query.get_or_404(debate_id)
     return render_template('debate_detail.html', debate=debate)
+
+
+# =============================================================================
+# API ROUTES - AI PROVIDERS
+# =============================================================================
+
+@app.route('/api/ai/providers', methods=['GET'])
+def api_get_ai_providers():
+    """Get available AI providers and their status"""
+    ai_service = get_ai_service()
+    if not ai_service:
+        return jsonify({
+            'available': False,
+            'providers': [],
+            'error': 'No AI service configured. Set GOOGLE_API_KEY or ANTHROPIC_API_KEY.'
+        })
+
+    return jsonify({
+        'available': True,
+        'providers': ai_service.available_providers,
+        'primary': ai_service.primary
+    })
 
 
 # =============================================================================
@@ -178,7 +242,13 @@ def api_delete_persona(persona_id):
 
 @app.route('/api/personas/<int:persona_id>/upload', methods=['POST'])
 def api_upload_document(persona_id):
-    """Upload and process a PDF document for a persona"""
+    """
+    Upload and process a PDF document for a persona.
+
+    Optional form parameters:
+        - use_ai: 'true' to enable AI-powered analysis (default: 'false')
+        - ai_provider: 'gemini' or 'claude' (default: primary provider)
+    """
     persona = Persona.query.get_or_404(persona_id)
 
     if 'file' not in request.files:
@@ -191,6 +261,10 @@ def api_upload_document(persona_id):
 
     if not allowed_file(file.filename):
         return jsonify({'error': 'Only PDF files are allowed'}), 400
+
+    # Check for AI options
+    use_ai = request.form.get('use_ai', 'false').lower() == 'true'
+    ai_provider = request.form.get('ai_provider')  # 'gemini' or 'claude'
 
     # Save file
     original_filename = secure_filename(file.filename)
@@ -211,8 +285,8 @@ def api_upload_document(persona_id):
 
     # Process PDF
     try:
-        pdf_processor, _, _ = get_services()
-        result = pdf_processor.process_pdf(file_path)
+        pdf_processor, _, _ = get_services(use_ai=use_ai)
+        result = pdf_processor.process_pdf(file_path, use_ai=use_ai, ai_provider=ai_provider)
 
         # Update document metadata
         document.file_size = result['file_size']
@@ -238,12 +312,19 @@ def api_upload_document(persona_id):
 
         db.session.commit()
 
-        return jsonify({
+        response_data = {
             'message': 'Document processed successfully',
             'document': document.to_dict(),
             'chunks_created': len(result['chunks']),
-            'topics_found': result['topics']
-        }), 201
+            'topics_found': result['topics'],
+            'ai_enhanced': result.get('ai_enhanced', False)
+        }
+
+        # Include AI analysis if available
+        if result.get('ai_analysis'):
+            response_data['ai_analysis'] = result['ai_analysis']
+
+        return jsonify(response_data), 201
 
     except Exception as e:
         document.processing_error = str(e)
@@ -301,7 +382,14 @@ def api_delete_document(document_id):
 
 @app.route('/api/personas/<int:persona_id>/ask', methods=['POST'])
 def api_ask_persona(persona_id):
-    """Ask a question to a specific persona"""
+    """
+    Ask a question to a specific persona.
+
+    JSON body:
+        - question: The question to ask (required)
+        - use_search: Include Google Search data (default: true, Gemini only)
+        - provider: 'gemini' or 'claude' (default: gemini if available)
+    """
     persona = Persona.query.get_or_404(persona_id)
     data = request.get_json()
 
@@ -310,19 +398,24 @@ def api_ask_persona(persona_id):
 
     question = data['question']
     use_search = data.get('use_search', True)
+    provider = data.get('provider')  # 'gemini' or 'claude'
 
-    _, gemini_service, debate_service = get_services()
+    _, ai_service, debate_service = get_services()
+
+    if not ai_service:
+        return jsonify({'error': 'AI service not configured'}), 500
 
     # Get relevant knowledge
-    knowledge = debate_service.get_persona_knowledge(persona_id, question)
+    knowledge = debate_service.get_persona_knowledge(persona_id, question) if debate_service else ""
 
     # Generate response
-    response = gemini_service.generate_persona_response(
+    response = ai_service.generate_persona_response(
         persona_name=persona.name,
         persona_description=persona.description or '',
         persona_specialty=persona.specialty or '',
         knowledge_context=knowledge,
         prompt=question,
+        provider=provider,
         use_search=use_search
     )
 
@@ -330,6 +423,7 @@ def api_ask_persona(persona_id):
         'persona': persona.to_dict(),
         'question': question,
         'answer': response['text'],
+        'provider': response.get('provider', provider or 'primary'),
         'grounded': response.get('grounded', False),
         'sources': response.get('sources', [])
     })
@@ -358,6 +452,9 @@ def api_create_debate():
         return jsonify({'error': 'At least 2 personas are required'}), 400
 
     _, _, debate_service = get_services()
+
+    if not debate_service:
+        return jsonify({'error': 'AI service not configured'}), 500
 
     try:
         debate = debate_service.create_debate(
@@ -397,6 +494,9 @@ def api_run_debate(debate_id):
 
     _, _, debate_service = get_services()
 
+    if not debate_service:
+        return jsonify({'error': 'AI service not configured'}), 500
+
     debate = debate_service.run_full_debate(debate_id, num_rounds)
     return jsonify(debate.to_dict())
 
@@ -419,6 +519,9 @@ def api_run_debate_round(debate_id):
 
     _, _, debate_service = get_services()
 
+    if not debate_service:
+        return jsonify({'error': 'AI service not configured'}), 500
+
     messages = debate_service.run_debate_round(debate_id, next_round)
 
     return jsonify({
@@ -433,6 +536,9 @@ def api_get_debate_summary(debate_id):
     Debate.query.get_or_404(debate_id)
 
     _, _, debate_service = get_services()
+
+    if not debate_service:
+        return jsonify({'error': 'AI service not configured'}), 500
 
     summary = debate_service.get_debate_summary(debate_id)
     return jsonify(summary)
@@ -463,6 +569,9 @@ def api_cross_check():
         return jsonify({'error': 'At least 2 personas are required'}), 400
 
     _, _, debate_service = get_services()
+
+    if not debate_service:
+        return jsonify({'error': 'AI service not configured'}), 500
 
     try:
         result = debate_service.cross_check_views(

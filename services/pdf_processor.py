@@ -1,6 +1,7 @@
 """
 PDF Processing Service
 Handles extraction and chunking of PDF documents for knowledge base
+Supports optional AI-powered analysis using Gemini or Claude
 """
 import os
 import re
@@ -14,18 +15,21 @@ class PDFProcessor:
     """
     Processes PDF files and extracts text content into chunks
     suitable for knowledge base storage and retrieval.
+    Optionally uses AI for enhanced analysis.
     """
 
-    def __init__(self, chunk_size: int = 1000, chunk_overlap: int = 200):
+    def __init__(self, chunk_size: int = 1000, chunk_overlap: int = 200, ai_service=None):
         """
         Initialize the PDF processor.
 
         Args:
             chunk_size: Target size for each text chunk in characters
             chunk_overlap: Number of overlapping characters between chunks
+            ai_service: Optional AIService for enhanced analysis
         """
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
+        self.ai_service = ai_service
 
     def extract_text(self, file_path: str) -> dict:
         """
@@ -210,7 +214,9 @@ class PDFProcessor:
             'commodity', 'oil', 'gold', 'currency', 'dollar', 'euro',
             'trade', 'tariff', 'debt', 'deficit', 'surplus', 'liquidity',
             'quantitative easing', 'qe', 'tightening', 'stimulus',
-            'cpi', 'pce', 'payroll', 'housing', 'consumer', 'retail'
+            'cpi', 'pce', 'payroll', 'housing', 'consumer', 'retail',
+            'bitcoin', 'crypto', 'energy', 'china', 'europe', 'japan',
+            'sovereign', 'credit', 'spread', 'duration', 'real rate'
         ]
 
         text_lower = text.lower()
@@ -222,12 +228,82 @@ class PDFProcessor:
 
         return found_topics[:10]  # Return top 10 found topics
 
-    def process_pdf(self, file_path: str) -> dict:
+    def analyze_with_ai(self, text: str, provider: str = None) -> dict:
+        """
+        Use AI to analyze document and extract insights.
+
+        Args:
+            text: Document text to analyze
+            provider: 'gemini', 'claude', or None (primary)
+
+        Returns:
+            Dictionary with AI-extracted insights
+        """
+        if not self.ai_service:
+            return None
+
+        try:
+            # Truncate if too long
+            analysis_text = text[:8000] if len(text) > 8000 else text
+
+            result = self.ai_service.analyze_document(analysis_text, provider)
+            return {
+                'analysis': result.get('text', ''),
+                'provider': provider or 'primary',
+                'success': True
+            }
+        except Exception as e:
+            return {
+                'analysis': None,
+                'error': str(e),
+                'success': False
+            }
+
+    def extract_topics_with_ai(self, text: str, provider: str = None) -> list:
+        """
+        Use AI to extract topics more intelligently.
+
+        Args:
+            text: Text to analyze
+            provider: Which AI to use
+
+        Returns:
+            List of topics
+        """
+        if not self.ai_service:
+            return self.extract_topics(text)
+
+        try:
+            prompt = f"""Extract the main topics from this economic/financial text.
+Return ONLY a comma-separated list of topics (no explanations).
+Focus on: economic concepts, market themes, asset classes, regions, policies.
+
+Text:
+{text[:4000]}
+
+Topics:"""
+
+            result = self.ai_service.generate(prompt, provider=provider)
+            topics_str = result.get('text', '')
+
+            # Parse comma-separated topics
+            topics = [t.strip().lower() for t in topics_str.split(',')]
+            topics = [t for t in topics if t and len(t) < 50]  # Filter invalid
+
+            return topics[:15]
+
+        except Exception:
+            # Fallback to keyword matching
+            return self.extract_topics(text)
+
+    def process_pdf(self, file_path: str, use_ai: bool = False, ai_provider: str = None) -> dict:
         """
         Complete PDF processing pipeline.
 
         Args:
             file_path: Path to the PDF file
+            use_ai: Whether to use AI for enhanced analysis
+            ai_provider: 'gemini', 'claude', or None (primary)
 
         Returns:
             Dictionary with extracted data, chunks, and metadata
@@ -238,21 +314,36 @@ class PDFProcessor:
         # Create chunks
         chunks = self.chunk_text(extraction['text'], extraction['pages'])
 
-        # Extract topics from full text
-        topics = self.extract_topics(extraction['text'])
+        # Extract topics (with or without AI)
+        if use_ai and self.ai_service:
+            topics = self.extract_topics_with_ai(extraction['text'], ai_provider)
+        else:
+            topics = self.extract_topics(extraction['text'])
 
         # Add topics to chunks
         for chunk in chunks:
-            chunk_topics = self.extract_topics(chunk['content'])
+            if use_ai and self.ai_service:
+                chunk_topics = self.extract_topics_with_ai(chunk['content'], ai_provider)
+            else:
+                chunk_topics = self.extract_topics(chunk['content'])
             chunk['topics'] = chunk_topics
             chunk['keywords'] = ','.join(chunk_topics)
 
-        return {
+        result = {
             'metadata': extraction['metadata'],
             'page_count': extraction['page_count'],
             'file_size': extraction['file_size'],
             'chunks': chunks,
             'topics': topics,
             'total_characters': len(extraction['text']),
-            'chunk_count': len(chunks)
+            'chunk_count': len(chunks),
+            'ai_enhanced': use_ai and self.ai_service is not None
         }
+
+        # Optional: Full document AI analysis
+        if use_ai and self.ai_service:
+            ai_analysis = self.analyze_with_ai(extraction['text'], ai_provider)
+            if ai_analysis and ai_analysis.get('success'):
+                result['ai_analysis'] = ai_analysis['analysis']
+
+        return result
